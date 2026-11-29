@@ -7,15 +7,17 @@ const views = {
   members: "Members",
   loans: "Borrow & return"
 };
-const today = () => {
+function today() {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-};
-const formatDate = (value) => {
+}
+
+function formatDate(value) {
   if (!value) return "—";
   const date = new Date(`${String(value).slice(0, 10)}T12:00:00`);
   return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(date);
-};
+}
+
 const isActiveLoan = (loan) => !loan.returnedAt;
 const isOverdue = (loan) => isActiveLoan(loan) && loan.dueDate < today();
 
@@ -102,14 +104,19 @@ function Modal({ modal, books, members, onClose, onSubmit }) {
   });
   const [saving, setSaving] = useState(false);
   const editing = Boolean(modal.record?.id);
-  const title = modal.type === "book" ? `${editing ? "Edit" : "Add"} a book`
-    : modal.type === "member" ? `${editing ? "Edit" : "Add"} a member`
-      : "Borrow a book";
-  const eyebrow = modal.type === "book" ? "BOOK DETAILS"
-    : modal.type === "member" ? "READER DETAILS"
-      : "NEW CHECKOUT";
-  const submitLabel = modal.type === "loans" ? "Check out book"
-      : editing ? `Save ${modal.type}` : `Add ${modal.type}`;
+  const formTitles = {
+    book: editing ? "Edit book" : "Add book",
+    member: editing ? "Edit member" : "Add member",
+    loans: "Borrow a book"
+  };
+  const formLabels = {
+    book: "BOOK DETAILS",
+    member: "MEMBER DETAILS",
+    loans: "NEW BORROWING"
+  };
+  const submitLabel = modal.type === "loans"
+    ? "Borrow book"
+    : editing ? "Save changes" : `Add ${modal.type}`;
 
   const change = (event) => setValues((current) => ({ ...current, [event.target.name]: event.target.value }));
   const input = (label, name, type = "text", required = true, extra = {}) => (
@@ -143,7 +150,7 @@ function Modal({ modal, books, members, onClose, onSubmit }) {
       <section className="dialog-card" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
         <form onSubmit={submit}>
           <div className="dialog-heading">
-            <div><p className="eyebrow">{eyebrow}</p><h2 id="dialog-title">{title}</h2></div>
+            <div><p className="eyebrow">{formLabels[modal.type]}</p><h2 id="dialog-title">{formTitles[modal.type]}</h2></div>
             <button type="button" className="icon-button dialog-close" onClick={onClose} aria-label="Close dialog">×</button>
           </div>
           <div className="dialog-fields">
@@ -196,9 +203,9 @@ export default function App() {
         const records = await request("todos");
         if (!Array.isArray(records)) throw new Error("MockAPI should return a list of records.");
         if (!cancelled) {
-        setBooks(records.filter((record) => record.recordType === "book"));
-        setMembers(records.filter((record) => record.recordType === "member"));
-        setLoans(records.filter((record) => record.recordType === "loan"));
+          setBooks(records.filter((record) => record.recordType === "book"));
+          setMembers(records.filter((record) => record.recordType === "member"));
+          setLoans(records.filter((record) => record.recordType === "loan"));
         }
       } catch (loadError) {
         if (!cancelled) {
@@ -290,12 +297,13 @@ export default function App() {
     setSearch("");
   }
 
-  const topAddAction = () => {
+  function topAddAction() {
     if (view === "members") openModal("member");
-    else if (view === "loans") openBorrowModal();
+    else if (view === "loans") borrowBook();
     else openModal("book");
-  };
-  const openBorrowModal = () => {
+  }
+
+  function borrowBook() {
     if (!books.some((book) => availableCopies(book) > 0)) {
       notify("There are no available books to borrow right now.", true);
       return;
@@ -305,7 +313,7 @@ export default function App() {
       return;
     }
     openModal("loans");
-  };
+  }
 
   const filteredBooks = books.filter((book) => [book.title, book.author, book.category].some((value) => String(value || "").toLowerCase().includes(search.trim().toLowerCase())));
   const sortedLoans = [...loans].sort((a, b) => String(b.borrowedAt).localeCompare(String(a.borrowedAt)));
@@ -336,10 +344,10 @@ export default function App() {
       <>
         <div className="dashboard-banner">
           <div className="banner-copy">
-            <p className="eyebrow">YOUR LITTLE CORNER OF STORIES</p>
-            <h1>A good book makes<br />any day better.</h1>
-            <p>Keep your shelves in order and your readers coming back for more.</p>
-            <button className="button banner-button" onClick={() => navigate("books")}>Explore your books <span>→</span></button>
+            <p className="eyebrow">WELCOME</p>
+            <h1>Library dashboard</h1>
+            <p>Manage books, members, and borrowing in one place.</p>
+            <button className="button banner-button" onClick={() => navigate("books")}>View books</button>
           </div>
         </div>
         {!API_URL && <SettingsNotice />}
@@ -363,7 +371,7 @@ export default function App() {
   function renderBooks() {
     return (
       <>
-        <PageHeading eyebrow="YOUR COLLECTION" title="Books" subtitle="A well-loved shelf is always growing." action={<button className="button button-primary" onClick={() => openModal("book")}>＋ Add a book</button>} />
+        <PageHeading eyebrow="BOOKS" title="Books" subtitle="Manage the library collection." action={<button className="button button-primary" onClick={() => openModal("book")}>＋ Add a book</button>} />
         {!API_URL && <SettingsNotice />}
         <div className="toolbar">
           <label className="search-box"><span aria-hidden="true">⌕</span><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title, author, or category…" aria-label="Search books" /></label>
@@ -385,7 +393,7 @@ export default function App() {
   function renderMembers() {
     return (
       <>
-        <PageHeading eyebrow="OUR READERS" title="Members" subtitle="The people who make this library special." action={<button className="button button-primary" onClick={() => openModal("member")}>＋ Add a member</button>} />
+        <PageHeading eyebrow="MEMBERS" title="Members" subtitle="Manage library members." action={<button className="button button-primary" onClick={() => openModal("member")}>＋ Add a member</button>} />
         {!API_URL && <SettingsNotice />}
         <div className="toolbar"><span className="count-label">{members.length} {members.length === 1 ? "member" : "members"}</span></div>
         <Table headers={["MEMBER", "PHONE", "BOOKS OUT", "ACTIONS"]}>
@@ -406,7 +414,7 @@ export default function App() {
   function renderLoans() {
     return (
       <>
-        <PageHeading eyebrow="THE READING CIRCLE" title="Borrow & return" subtitle="Keep track of every book finding its way home." action={<button className="button button-primary" onClick={openBorrowModal}>＋ Borrow a book</button>} />
+        <PageHeading eyebrow="BORROWING" title="Borrow & return" subtitle="Track borrowed and returned books." action={<button className="button button-primary" onClick={borrowBook}>＋ Borrow a book</button>} />
         {!API_URL && <SettingsNotice />}
         <div className="toolbar"><span className="count-label">{activeLoans.length} currently out · {activeLoans.filter(isOverdue).length} overdue</span></div>
         <Table headers={["BOOK", "MEMBER", "BORROWED", "DUE DATE", "STATUS", "ACTIONS"]}>{loanRows(sortedLoans, true)}</Table>
@@ -434,7 +442,7 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-note"><span className="note-icon">✳</span><strong>A little room to grow</strong><p>Every great story starts with a first page.</p></div>
+          <div className="sidebar-note"><span className="note-icon">✳</span><strong>Library tip</strong><p>Keep book and member details up to date.</p></div>
           <div className="profile-button"><span className="avatar">GL</span><span className="profile-copy"><strong>Library admin</strong><small>MockAPI workspace</small></span></div>
         </div>
       </aside>
