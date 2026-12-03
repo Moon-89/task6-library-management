@@ -1,254 +1,390 @@
 import React, { useEffect, useState } from "react";
 
-const API_URL = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+const url = (import.meta.env.VITE_API_BASE_URL || "").trim();
 
 function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
-async function api(method, id, data) {
-  const response = await fetch(
-    `${API_URL}/todos${id ? `/${id}` : ""}`,
-    {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: data ? JSON.stringify(data) : undefined
-    }
-  );
-
-  if (!response.ok) throw new Error("API request failed");
-  return method === "DELETE" ? null : response.json();
-}
-
-export default function App() {
-  const [records, setRecords] = useState([]);
+function App() {
   const [page, setPage] = useState("Dashboard");
-  const [showForm, setShowForm] = useState(false);
-  const [formType, setFormType] = useState("book");
-  const [form, setForm] = useState({});
+  const [items, setItems] = useState([]);
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [form, setForm] = useState(null);
 
-  const books = records.filter((item) => item.recordType === "book");
-  const members = records.filter((item) => item.recordType === "member");
-  const loans = records.filter((item) => item.recordType === "loan");
+  const books = items.filter((item) => item.recordType === "book");
+  const members = items.filter((item) => item.recordType === "member");
+  const loans = items.filter((item) => item.recordType === "loan");
 
-  async function loadRecords() {
-    if (!API_URL) {
-      setError("Please add VITE_API_BASE_URL to your .env file.");
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  async function loadData() {
+    if (!url) {
+      setError("Add VITE_API_BASE_URL to the .env file.");
+      setLoading(false);
       return;
     }
 
     try {
-      setRecords(await api("GET"));
+      const response = await fetch(`${url.replace(/\/+$/, "")}/todos`);
+      if (!response.ok) throw new Error("Could not load library data.");
+      setItems(await response.json());
       setError("");
-    } catch (loadError) {
-      setError(loadError.message);
+    } catch (problem) {
+      setError(problem.message);
     }
+    setLoading(false);
   }
 
-  useEffect(() => {
-    loadRecords();
-  }, []);
-
-  function openForm(type) {
-    setFormType(type);
-    setForm(type === "book"
-      ? { title: "", author: "", category: "", totalCopies: 1 }
-      : type === "member"
-        ? { name: "", email: "" }
-        : { bookId: "", memberId: "", dueDate: "" });
-    setShowForm(true);
-  }
-
-  function changeForm(event) {
-    setForm({ ...form, [event.target.name]: event.target.value });
-  }
-
-  async function save(event) {
+  async function saveData(event) {
     event.preventDefault();
 
-    try {
-      if (formType === "loan") {
-        await api("POST", null, {
-          recordType: "loan",
-          bookId: form.bookId,
-          memberId: form.memberId,
-          borrowedAt: today(),
-          dueDate: form.dueDate,
-          returnedAt: ""
-        });
-      } else {
-        await api("POST", null, {
-          recordType: formType,
-          ...form,
-          totalCopies: formType === "book" ? Number(form.totalCopies) : undefined
-        });
-      }
+    let data = {};
+    if (form.type === "book") {
+      data = {
+        recordType: "book",
+        title: form.title,
+        author: form.author,
+        category: form.category,
+        isbn: form.isbn,
+        totalCopies: Number(form.totalCopies)
+      };
+    } else if (form.type === "member") {
+      data = {
+        recordType: "member",
+        name: form.name,
+        email: form.email,
+        phone: form.phone
+      };
+    } else {
+      data = {
+        recordType: "loan",
+        bookId: form.bookId,
+        memberId: form.memberId,
+        borrowedAt: today(),
+        dueDate: form.dueDate,
+        returnedAt: ""
+      };
+    }
 
-      setShowForm(false);
-      loadRecords();
-    } catch (saveError) {
-      setError(saveError.message);
+    const id = form.id ? `/${form.id}` : "";
+    const method = form.id ? "PUT" : "POST";
+
+    try {
+      const response = await fetch(`${url.replace(/\/+$/, "")}/todos${id}`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data)
+      });
+      if (!response.ok) throw new Error("Could not save the record.");
+      setForm(null);
+      loadData();
+    } catch (problem) {
+      alert(problem.message);
     }
   }
 
-  async function remove(id) {
+  async function deleteData(item) {
     if (!window.confirm("Delete this record?")) return;
-    await api("DELETE", id);
-    loadRecords();
+
+    try {
+      const response = await fetch(`${url.replace(/\/+$/, "")}/todos/${item.id}`, {
+        method: "DELETE"
+      });
+      if (!response.ok) throw new Error("Could not delete the record.");
+      loadData();
+    } catch (problem) {
+      alert(problem.message);
+    }
   }
 
   async function returnBook(loan) {
-    await api("PUT", loan.id, { ...loan, returnedAt: today() });
-    loadRecords();
+    try {
+      const response = await fetch(`${url.replace(/\/+$/, "")}/todos/${loan.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...loan, returnedAt: today() })
+      });
+      if (!response.ok) throw new Error("Could not return the book.");
+      loadData();
+    } catch (problem) {
+      alert(problem.message);
+    }
+  }
+
+  function openBookForm(book) {
+    setForm(book ? { ...book, type: "book" } : {
+      type: "book",
+      title: "",
+      author: "",
+      category: "",
+      isbn: "",
+      totalCopies: 1
+    });
+  }
+
+  function openMemberForm(member) {
+    setForm(member ? { ...member, type: "member" } : {
+      type: "member",
+      name: "",
+      email: "",
+      phone: ""
+    });
+  }
+
+  function openLoanForm() {
+    setForm({ type: "loan", bookId: "", memberId: "", dueDate: "" });
   }
 
   function availableCopies(book) {
     const borrowed = loans.filter(
-      (loan) => loan.bookId === book.id && !loan.returnedAt
+      (loan) => !loan.returnedAt && String(loan.bookId) === String(book.id)
     ).length;
-    return Number(book.totalCopies || 0) - borrowed;
+    return Math.max(0, Number(book.totalCopies || 0) - borrowed);
   }
 
+  function getBook(id) {
+    return books.find((book) => String(book.id) === String(id));
+  }
+
+  function getMember(id) {
+    return members.find((member) => String(member.id) === String(id));
+  }
+
+  function loanStatus(loan) {
+    if (loan.returnedAt) return "Returned";
+    if (loan.dueDate < today()) return "Overdue";
+    return "Borrowed";
+  }
+
+  const activeLoans = loans.filter((loan) => !loan.returnedAt);
+  const filteredBooks = books.filter((book) =>
+    `${book.title} ${book.author} ${book.category}`.toLowerCase().includes(search.toLowerCase())
+  );
+
   return (
-    <div className="app">
-      <aside>
-        <h2>Library</h2>
-        {["Dashboard", "Books", "Members", "Loans"].map((name) => (
-          <button
-            key={name}
-            className={page === name ? "active" : ""}
-            onClick={() => setPage(name)}
-          >
-            {name}
-          </button>
-        ))}
+    <div className="app-shell">
+      <aside className="sidebar">
+        <a className="brand" href="#" onClick={(event) => event.preventDefault()}>
+          <span className="brand-mark">r</span>
+          <span>reading room<span className="brand-sub">LIBRARY</span></span>
+        </a>
+
+        <p className="nav-label">WORKSPACE</p>
+        <nav className="primary-nav">
+          <button className={`nav-link ${page === "Dashboard" ? "active" : ""}`} onClick={() => setPage("Dashboard")}><span className="nav-icon">⌂</span>Dashboard</button>
+          <button className={`nav-link ${page === "Books" ? "active" : ""}`} onClick={() => setPage("Books")}><span className="nav-icon">▤</span>Books</button>
+          <button className={`nav-link ${page === "Members" ? "active" : ""}`} onClick={() => setPage("Members")}><span className="nav-icon">♙</span>Members</button>
+          <button className={`nav-link ${page === "Loans" ? "active" : ""}`} onClick={() => setPage("Loans")}><span className="nav-icon">↗</span>Borrow &amp; return</button>
+        </nav>
+
+        <div className="sidebar-bottom">
+          <div className="sidebar-note">
+            <span className="note-icon">✳</span>
+            <strong>Library tip</strong>
+            <p>Keep book and member details up to date.</p>
+          </div>
+          <div className="profile-button">
+            <span className="avatar">GL</span>
+            <span className="profile-copy"><strong>Library admin</strong><small>MockAPI workspace</small></span>
+          </div>
+        </div>
       </aside>
 
-      <main>
-        <h1>{page}</h1>
-        {error && <p className="error">{error}</p>}
-
-        {page === "Dashboard" && (
-          <div className="cards">
-            <div><strong>{books.length}</strong><span>Books</span></div>
-            <div><strong>{members.length}</strong><span>Members</span></div>
-            <div><strong>{loans.filter((loan) => !loan.returnedAt).length}</strong><span>Borrowed</span></div>
+      <main className="main-content">
+        <header className="topbar">
+          <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{page === "Loans" ? "Borrow & return" : page}</strong></div>
+          <div className="topbar-actions">
+            <span className="today-label">{new Date().toLocaleDateString("en", { weekday: "short", month: "short", day: "numeric" })}</span>
           </div>
-        )}
+        </header>
 
-        {page === "Books" && (
-          <>
-            <button className="add" onClick={() => openForm("book")}>Add Book</button>
-            <table>
-              <thead><tr><th>Title</th><th>Author</th><th>Available</th><th>Action</th></tr></thead>
-              <tbody>
-                {books.map((book) => (
+        <section className="page-content">
+          {loading && <div className="loading-state">Taking a look at the shelves…</div>}
+
+          {!loading && error && (
+            <div className="error-state">
+              <h2>Could not load your library</h2>
+              <p>{error}</p>
+              <button className="button button-primary" onClick={loadData}>Try again</button>
+            </div>
+          )}
+
+          {!loading && !error && page === "Dashboard" && (
+            <>
+              <div className="dashboard-banner">
+                <div className="banner-copy">
+                  <p className="eyebrow">WELCOME</p>
+                  <h1>Library dashboard</h1>
+                  <p>Manage books, members, and borrowing in one place.</p>
+                  <button className="button banner-button" onClick={() => setPage("Books")}>View books</button>
+                </div>
+              </div>
+
+              <div className="stats-grid">
+                <div className="stat-card"><div><span className="stat-label">Total books</span><strong className="stat-value">{books.length}</strong></div><span className="stat-icon">▤</span></div>
+                <div className="stat-card"><div><span className="stat-label">Total members</span><strong className="stat-value">{members.length}</strong></div><span className="stat-icon">♙</span></div>
+                <div className="stat-card"><div><span className="stat-label">Borrowed books</span><strong className="stat-value">{activeLoans.length}</strong></div><span className="stat-icon">↗</span></div>
+                <div className="stat-card"><div><span className="stat-label">Overdue books</span><strong className="stat-value">{activeLoans.filter((loan) => loan.dueDate < today()).length}</strong></div><span className="stat-icon">⌛</span></div>
+              </div>
+
+              <div className="section-heading section-card" style={{ borderRadius: "9px 9px 0 0" }}>
+                <div><h2>Recent activity</h2><p>A quick look at the latest checkouts</p></div>
+                <button className="text-button" onClick={() => setPage("Loans")}>All borrowing activity →</button>
+              </div>
+              <Table headers={["BOOK", "MEMBER", "BORROWED", "DUE DATE", "STATUS"]}>
+                {loans.length ? [...loans].reverse().slice(0, 5).map((loan) => (
+                  <tr key={loan.id}>
+                    <td>{getBook(loan.bookId)?.title || "Unknown"}</td>
+                    <td>{getMember(loan.memberId)?.name || "Unknown"}</td>
+                    <td>{loan.borrowedAt}</td>
+                    <td>{loan.dueDate}</td>
+                    <td><span className={`status ${loanStatus(loan).toLowerCase()}`}>{loanStatus(loan)}</span></td>
+                  </tr>
+                )) : <EmptyRow columns={5}>No borrowing activity yet.</EmptyRow>}
+              </Table>
+            </>
+          )}
+
+          {!loading && !error && page === "Books" && (
+            <>
+              <PageHeading eyebrow="BOOKS" title="Books" subtitle="Manage the library collection." action={<button className="button button-primary" onClick={() => openBookForm()}>＋ Add a book</button>} />
+              <div className="toolbar">
+                <label className="search-box"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title, author, or category…" /></label>
+                <span className="count-label">{filteredBooks.length} {filteredBooks.length === 1 ? "book" : "books"}</span>
+              </div>
+              <Table headers={["BOOK", "CATEGORY", "ISBN", "AVAILABLE", "ACTIONS"]}>
+                {filteredBooks.length ? filteredBooks.map((book) => (
                   <tr key={book.id}>
-                    <td>{book.title}</td>
-                    <td>{book.author}</td>
-                    <td>{availableCopies(book)}</td>
-                    <td><button onClick={() => remove(book.id)}>Delete</button></td>
+                    <td><strong>{book.title}</strong><br /><small>{book.author}</small></td>
+                    <td><span className="tag">{book.category || "Uncategorized"}</span></td>
+                    <td>{book.isbn || "—"}</td>
+                    <td>{availableCopies(book)} / {book.totalCopies}</td>
+                    <td>
+                      <div className="row-actions">
+                        <button className="small-action" onClick={() => openBookForm(book)}>Edit</button>
+                        <button className="small-action delete" onClick={() => deleteData(book)}>Delete</button>
+                      </div>
+                    </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
+                )) : <EmptyRow columns={5}>No books found.</EmptyRow>}
+              </Table>
+            </>
+          )}
 
-        {page === "Members" && (
-          <>
-            <button className="add" onClick={() => openForm("member")}>Add Member</button>
-            <table>
-              <thead><tr><th>Name</th><th>Email</th><th>Action</th></tr></thead>
-              <tbody>
-                {members.map((member) => (
+          {!loading && !error && page === "Members" && (
+            <>
+              <PageHeading eyebrow="MEMBERS" title="Members" subtitle="Manage library members." action={<button className="button button-primary" onClick={() => openMemberForm()}>＋ Add a member</button>} />
+              <div className="toolbar"><span className="count-label">{members.length} {members.length === 1 ? "member" : "members"}</span></div>
+              <Table headers={["MEMBER", "PHONE", "BOOKS OUT", "ACTIONS"]}>
+                {members.length ? members.map((member) => (
                   <tr key={member.id}>
-                    <td>{member.name}</td>
-                    <td>{member.email}</td>
-                    <td><button onClick={() => remove(member.id)}>Delete</button></td>
+                    <td><strong>{member.name}</strong><br /><small>{member.email}</small></td>
+                    <td>{member.phone || "—"}</td>
+                    <td>{activeLoans.filter((loan) => String(loan.memberId) === String(member.id)).length}</td>
+                    <td>
+                      <div className="row-actions">
+                        <button className="small-action" onClick={() => openMemberForm(member)}>Edit</button>
+                        <button className="small-action delete" onClick={() => deleteData(member)}>Delete</button>
+                      </div>
+                    </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
+                )) : <EmptyRow columns={4}>No members yet.</EmptyRow>}
+              </Table>
+            </>
+          )}
 
-        {page === "Loans" && (
-          <>
-            <button className="add" onClick={() => openForm("loan")}>Borrow Book</button>
-            <table>
-              <thead><tr><th>Book</th><th>Member</th><th>Due</th><th>Status</th><th>Action</th></tr></thead>
-              <tbody>
-                {loans.map((loan) => {
-                  const book = books.find((item) => item.id === loan.bookId);
-                  const member = members.find((item) => item.id === loan.memberId);
-                  return (
-                    <tr key={loan.id}>
-                      <td>{book?.title || "Unknown"}</td>
-                      <td>{member?.name || "Unknown"}</td>
-                      <td>{loan.dueDate}</td>
-                      <td>{loan.returnedAt ? "Returned" : "Borrowed"}</td>
-                      <td>
-                        {!loan.returnedAt && (
-                          <button onClick={() => returnBook(loan)}>Return</button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </>
-        )}
+          {!loading && !error && page === "Loans" && (
+            <>
+              <PageHeading eyebrow="BORROWING" title="Borrow & return" subtitle="Track borrowed and returned books." action={<button className="button button-primary" onClick={openLoanForm}>＋ Borrow a book</button>} />
+              <Table headers={["BOOK", "MEMBER", "BORROWED", "DUE DATE", "STATUS", "ACTIONS"]}>
+                {loans.length ? loans.map((loan) => (
+                  <tr key={loan.id}>
+                    <td>{getBook(loan.bookId)?.title || "Unknown"}</td>
+                    <td>{getMember(loan.memberId)?.name || "Unknown"}</td>
+                    <td>{loan.borrowedAt}</td>
+                    <td>{loan.dueDate}</td>
+                    <td><span className={`status ${loanStatus(loan).toLowerCase()}`}>{loanStatus(loan)}</span></td>
+                    <td>{!loan.returnedAt && <button className="small-action" onClick={() => returnBook(loan)}>Return</button>}</td>
+                  </tr>
+                )) : <EmptyRow columns={6}>No loans yet.</EmptyRow>}
+              </Table>
+            </>
+          )}
+        </section>
+      </main>
 
-        {showForm && (
-          <div className="overlay">
-            <form onSubmit={save}>
-              <h2>{formType === "loan" ? "Borrow Book" : `Add ${formType}`}</h2>
+      {form && (
+        <div className="dialog-overlay" onMouseDown={(event) => event.target === event.currentTarget && setForm(null)}>
+          <section className="dialog-card">
+            <form onSubmit={saveData}>
+              <div className="dialog-heading">
+                <div><p className="eyebrow">NEW RECORD</p><h2>{form.type === "book" ? "Book details" : form.type === "member" ? "Member details" : "Borrow a book"}</h2></div>
+                <button type="button" className="dialog-close" onClick={() => setForm(null)}>×</button>
+              </div>
 
-              {formType === "book" && (
-                <>
-                  <input name="title" placeholder="Title" value={form.title} onChange={changeForm} required />
-                  <input name="author" placeholder="Author" value={form.author} onChange={changeForm} required />
-                  <input name="category" placeholder="Category" value={form.category} onChange={changeForm} />
-                  <input name="totalCopies" type="number" min="1" value={form.totalCopies} onChange={changeForm} required />
-                </>
-              )}
+              <div className="dialog-fields">
+                {form.type === "book" && <>
+                  <div className="field"><label>Title</label><input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} required /></div>
+                  <div className="field"><label>Author</label><input value={form.author} onChange={(event) => setForm({ ...form, author: event.target.value })} required /></div>
+                  <div className="field"><label>Category</label><input value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} /></div>
+                  <div className="field"><label>ISBN</label><input value={form.isbn} onChange={(event) => setForm({ ...form, isbn: event.target.value })} /></div>
+                  <div className="field"><label>Total copies</label><input type="number" min="1" value={form.totalCopies} onChange={(event) => setForm({ ...form, totalCopies: event.target.value })} required /></div>
+                </>}
 
-              {formType === "member" && (
-                <>
-                  <input name="name" placeholder="Name" value={form.name} onChange={changeForm} required />
-                  <input name="email" type="email" placeholder="Email" value={form.email} onChange={changeForm} required />
-                </>
-              )}
+                {form.type === "member" && <>
+                  <div className="field"><label>Full name</label><input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></div>
+                  <div className="field"><label>Email address</label><input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></div>
+                  <div className="field"><label>Phone number</label><input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></div>
+                </>}
 
-              {formType === "loan" && (
-                <>
-                  <select name="bookId" value={form.bookId} onChange={changeForm} required>
-                    <option value="">Select book</option>
-                    {books.filter((book) => availableCopies(book) > 0).map((book) => (
-                      <option key={book.id} value={book.id}>{book.title}</option>
-                    ))}
-                  </select>
-                  <select name="memberId" value={form.memberId} onChange={changeForm} required>
-                    <option value="">Select member</option>
-                    {members.map((member) => (
-                      <option key={member.id} value={member.id}>{member.name}</option>
-                    ))}
-                  </select>
-                  <input name="dueDate" type="date" value={form.dueDate} onChange={changeForm} required />
-                </>
-              )}
+                {form.type === "loan" && <>
+                  <div className="field"><label>Book</label><select value={form.bookId} onChange={(event) => setForm({ ...form, bookId: event.target.value })} required><option value="">Select a book</option>{books.map((book) => <option key={book.id} value={book.id}>{book.title}</option>)}</select></div>
+                  <div className="field"><label>Member</label><select value={form.memberId} onChange={(event) => setForm({ ...form, memberId: event.target.value })} required><option value="">Select a member</option>{members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></div>
+                  <div className="field"><label>Due date</label><input type="date" value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} required /></div>
+                </>}
+              </div>
 
-              <div className="form-actions">
-                <button type="button" onClick={() => setShowForm(false)}>Cancel</button>
-                <button type="submit" className="primary">Save</button>
+              <div className="dialog-actions">
+                <button type="button" className="button button-quiet" onClick={() => setForm(null)}>Cancel</button>
+                <button type="submit" className="button button-primary">Save</button>
               </div>
             </form>
-          </div>
-        )}
-      </main>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
+
+function Table({ headers, children }) {
+  return (
+    <div className="section-card content-card">
+      <div className="table-wrap">
+        <table>
+          <thead><tr>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead>
+          <tbody>{children}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function EmptyRow({ columns, children }) {
+  return <tr><td className="table-empty" colSpan={columns}>{children}</td></tr>;
+}
+
+function PageHeading({ eyebrow, title, subtitle, action }) {
+  return (
+    <div className="page-heading">
+      <div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p className="page-subtitle">{subtitle}</p></div>
+      {action}
+    </div>
+  );
+}
+
+export default App;
