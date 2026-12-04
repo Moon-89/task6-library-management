@@ -13,6 +13,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [form, setForm] = useState(null);
+  const [formError, setFormError] = useState("");
 
   const books = items.filter((item) => item.recordType === "book");
   const members = items.filter((item) => item.recordType === "member");
@@ -42,25 +43,96 @@ function App() {
 
   async function saveData(event) {
     event.preventDefault();
+    setFormError("");
 
     let data = {};
     if (form.type === "book") {
+      const title = form.title.trim();
+      const author = form.author.trim();
+      const category = form.category.trim();
+      const isbn = form.isbn.replace(/[\s-]/g, "");
+      const totalCopies = Number(form.totalCopies);
+
+      if (!title || !author) {
+        setFormError("Title and author are required.");
+        return;
+      }
+      if (!Number.isInteger(totalCopies) || totalCopies < 1) {
+        setFormError("Total copies must be a whole number of at least 1.");
+        return;
+      }
+      if (isbn && !/^(97[89]\d{10}|\d{9}[\dX])$/i.test(isbn)) {
+        setFormError("Enter a valid ISBN-10 or ISBN-13.");
+        return;
+      }
+      if (isbn && books.some((book) =>
+        String(book.id) !== String(form.id || "") &&
+        book.isbn?.replace(/[\s-]/g, "").toUpperCase() === isbn.toUpperCase()
+      )) {
+        setFormError("This ISBN already belongs to another book.");
+        return;
+      }
+
       data = {
         recordType: "book",
-        title: form.title,
-        author: form.author,
-        category: form.category,
-        isbn: form.isbn,
-        totalCopies: Number(form.totalCopies)
+        title,
+        author,
+        category,
+        isbn,
+        totalCopies
       };
     } else if (form.type === "member") {
+      const name = form.name.trim();
+      const email = form.email.trim().toLowerCase();
+      const phone = form.phone.trim();
+
+      if (!name) {
+        setFormError("Full name is required.");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setFormError("Enter a valid email address.");
+        return;
+      }
+      if (phone && !/^\d{11}$/.test(phone)) {
+        setFormError("Phone number must be exactly 11 digits.");
+        return;
+      }
+      if (members.some((member) =>
+        String(member.id) !== String(form.id || "") &&
+        member.email?.trim().toLowerCase() === email
+      )) {
+        setFormError("This email address is already registered.");
+        return;
+      }
+
       data = {
         recordType: "member",
-        name: form.name,
-        email: form.email,
-        phone: form.phone
+        name,
+        email,
+        phone
       };
     } else {
+      const selectedBook = getBook(form.bookId);
+      const selectedMember = getMember(form.memberId);
+
+      if (!selectedBook) {
+        setFormError("Select a valid book.");
+        return;
+      }
+      if (!selectedMember) {
+        setFormError("Select a valid member.");
+        return;
+      }
+      if (availableCopies(selectedBook) < 1) {
+        setFormError("This book has no copies available.");
+        return;
+      }
+      if (!form.dueDate || form.dueDate < today()) {
+        setFormError("Due date must be today or a future date.");
+        return;
+      }
+
       data = {
         recordType: "loan",
         bookId: form.bookId,
@@ -117,6 +189,7 @@ function App() {
   }
 
   function openBookForm(book) {
+    setFormError("");
     setForm(book ? { ...book, type: "book" } : {
       type: "book",
       title: "",
@@ -128,6 +201,7 @@ function App() {
   }
 
   function openMemberForm(member) {
+    setFormError("");
     setForm(member ? { ...member, type: "member" } : {
       type: "member",
       name: "",
@@ -137,6 +211,7 @@ function App() {
   }
 
   function openLoanForm() {
+    setFormError("");
     setForm({ type: "loan", bookId: "", memberId: "", dueDate: "" });
   }
 
@@ -328,24 +403,25 @@ function App() {
               </div>
 
               <div className="dialog-fields">
+                {formError && <div className="form-error" role="alert">{formError}</div>}
                 {form.type === "book" && <>
-                  <div className="field"><label>Title</label><input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} required /></div>
-                  <div className="field"><label>Author</label><input value={form.author} onChange={(event) => setForm({ ...form, author: event.target.value })} required /></div>
+                  <div className="field"><label>Title</label><input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} required maxLength="120" /></div>
+                  <div className="field"><label>Author</label><input value={form.author} onChange={(event) => setForm({ ...form, author: event.target.value })} required maxLength="120" /></div>
                   <div className="field"><label>Category</label><input value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} /></div>
-                  <div className="field"><label>ISBN</label><input value={form.isbn} onChange={(event) => setForm({ ...form, isbn: event.target.value })} /></div>
+                  <div className="field"><label>ISBN</label><input value={form.isbn} onChange={(event) => setForm({ ...form, isbn: event.target.value })} placeholder="ISBN-10 or ISBN-13" /></div>
                   <div className="field"><label>Total copies</label><input type="number" min="1" value={form.totalCopies} onChange={(event) => setForm({ ...form, totalCopies: event.target.value })} required /></div>
                 </>}
 
                 {form.type === "member" && <>
-                  <div className="field"><label>Full name</label><input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></div>
+                  <div className="field"><label>Full name</label><input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required maxLength="120" /></div>
                   <div className="field"><label>Email address</label><input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></div>
-                  <div className="field"><label>Phone number</label><input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></div>
+                  <div className="field"><label>Phone number</label><input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} inputMode="numeric" pattern="[0-9]{11}" maxLength="11" placeholder="11-digit phone number" /></div>
                 </>}
 
                 {form.type === "loan" && <>
                   <div className="field"><label>Book</label><select value={form.bookId} onChange={(event) => setForm({ ...form, bookId: event.target.value })} required><option value="">Select a book</option>{books.map((book) => <option key={book.id} value={book.id}>{book.title}</option>)}</select></div>
                   <div className="field"><label>Member</label><select value={form.memberId} onChange={(event) => setForm({ ...form, memberId: event.target.value })} required><option value="">Select a member</option>{members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></div>
-                  <div className="field"><label>Due date</label><input type="date" value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} required /></div>
+                  <div className="field"><label>Due date</label><input type="date" min={today()} value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} required /></div>
                 </>}
               </div>
 
